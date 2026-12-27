@@ -38,6 +38,38 @@ def start_pot_provider():
 
 POT_READY = start_pot_provider()
 
+def normalize_cookies(text):
+    """Netscape形式クッキーを整える。タブが空白に崩れていたら復元する。
+    戻り値: (整えたテキスト, 全行数, タブ区切りとして読める行数)。値は表示しない。"""
+    if not text:
+        return "", 0, 0
+    # Secrets貼り付けで \t / \n が文字のまま入っていた場合の復元
+    if "\\t" in text or "\\n" in text:
+        text = text.replace("\\t", "\t").replace("\\n", "\n")
+    lines = text.splitlines()
+    out, readable = [], 0
+    for line in lines:
+        s = line.strip()
+        if not s or (s.startswith("#") and not s.startswith("#HttpOnly_")):
+            out.append(line)
+            continue
+        fields = line.split("\t")
+        if len(fields) < 7:
+            # タブが空白に崩れた行: 空白区切りで7項目に組み直す（値は末尾をまとめる）
+            parts = s.split()
+            if len(parts) >= 7:
+                fields = parts[:6] + [" ".join(parts[6:])]
+        if len(fields) >= 7:
+            fields = [f.strip() for f in fields[:6]] + ["\t".join(fields[6:]).strip()]
+            # 期限が数字なら読める行として数える
+            expiry = fields[4]
+            if expiry.isdigit() or expiry.replace(".", "", 1).isdigit():
+                readable += 1
+            out.append("\t".join(fields))
+        else:
+            out.append(line)
+    return "\n".join(out) + "\n", len(lines), readable
+
 # アプリ内パスワード（Streamlit secrets の APP_PASSWORD）
 password = st.secrets.get("APP_PASSWORD", "")
 if password and not st.session_state.get("authed"):
@@ -52,6 +84,11 @@ if password and not st.session_state.get("authed"):
     st.stop()
 
 st.title("ダウンローダー")
+_cookies_norm, _cookie_lines, _cookie_readable = normalize_cookies(st.secrets.get("YT_COOKIES", ""))
+if _cookies_norm.strip():
+    st.caption(f"クッキー: あり（全{_cookie_lines}行 / 読める行 {_cookie_readable}行）")
+else:
+    st.caption("クッキー: なし")
 url = st.text_input("URL", placeholder="動画のURLを貼る")
 fmt = st.radio("形式", ["mp4", "mp3"], horizontal=True)
 
@@ -83,7 +120,7 @@ if st.button("ダウンロード", type="primary"):
             merge_output_format="mp4",
         )
     # クッキー（secretsのYT_COOKIES、Netscape形式）。同時実行の競合を避け実行ごとにコピー
-    cookies_text = st.secrets.get("YT_COOKIES", "")
+    cookies_text, _, _ = normalize_cookies(st.secrets.get("YT_COOKIES", ""))
     # 403/DRM/No video formats対策: クライアントを変えて順に試す
     # クッキー有りは既定/web優先（mweb単独だと形式が返らないことがある）。
     # PO Token providerはweb/mweb系で効くのでその組み合わせを前に置く。
