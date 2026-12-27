@@ -82,18 +82,24 @@ if st.button("ダウンロード", type="primary"):
             format="bv*[height<=1080]+ba/b[height<=1080]/b",
             merge_output_format="mp4",
         )
-    # 403/DRM対策: クッキー前提にせず、クライアントを変えて順に試す
-    # mweb+PO Tokenが推奨。tvはクッキーなしでDRM判定になりやすいので最後
-    clients = [["mweb"], ["web_safari"], ["android_vr"], ["visionos"], None, ["tv"]]
+    # クッキー（secretsのYT_COOKIES、Netscape形式）。同時実行の競合を避け実行ごとにコピー
+    cookies_text = st.secrets.get("YT_COOKIES", "")
+    # 403/DRM/No video formats対策: クライアントを変えて順に試す
+    # クッキー有りは既定/web優先（mweb単独だと形式が返らないことがある）。
+    # PO Token providerはweb/mweb系で効くのでその組み合わせを前に置く。
+    # tvはDRM判定になりやすいので最後
+    if cookies_text:
+        clients = [None, ["web"], ["web_safari"], ["mweb"], ["android_vr"], ["visionos"], ["tv"]]
+    else:
+        clients = [["mweb"], ["web_safari"], ["android_vr"], ["visionos"], None, ["tv"]]
     retry_keys = (
         "403", "429", "bot", "Sign in", "DRM", "protected",
         "format is not available", "Requested format", "not available",
+        "No video formats", "no video formats",
         "HTTP Error", "Unable to download", "unable to download",
     )
     info = path = None
     last_err = None
-    # クッキー（secretsのYT_COOKIES、Netscape形式）。同時実行の競合を避け実行ごとにコピー
-    cookies_text = st.secrets.get("YT_COOKIES", "")
     with st.spinner("ダウンロード中…"):
         for client in clients:
             trial = dict(opts)
