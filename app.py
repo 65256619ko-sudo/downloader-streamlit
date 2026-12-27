@@ -1,10 +1,42 @@
 import os
+import socket
+import subprocess
 import tempfile
+import time
 
 import streamlit as st
 import yt_dlp
 
 st.set_page_config(page_title="ダウンローダー", page_icon="⬇️")
+
+# bgutil PO Token providerを同居起動（失敗しても通常試行へフォールバック）
+@st.cache_resource
+def start_pot_provider():
+    home = os.path.expanduser("~/bgutil-ytdlp-pot-provider")
+    server = os.path.join(home, "server")
+    try:
+        if not os.path.exists(os.path.join(server, "build", "main.js")):
+            if not os.path.exists(home):
+                subprocess.run(["git", "clone", "--single-branch", "--branch", "1.2.2",
+                                "https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git", home],
+                               check=True, timeout=300, capture_output=True)
+            subprocess.run(["npm", "install"], cwd=server, check=True, timeout=600, capture_output=True)
+            subprocess.run(["npx", "tsc"], cwd=server, check=True, timeout=300, capture_output=True)
+        proc = subprocess.Popen(["node", "build/main.js", "--port", "4416"], cwd=server,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(60):
+            try:
+                with socket.create_connection(("127.0.0.1", 4416), timeout=1):
+                    return True
+            except OSError:
+                if proc.poll() is not None:
+                    return False
+                time.sleep(1)
+    except Exception:
+        return False
+    return False
+
+POT_READY = start_pot_provider()
 
 # アプリ内パスワード（Streamlit secrets の APP_PASSWORD）
 password = st.secrets.get("APP_PASSWORD", "")
@@ -51,8 +83,8 @@ if st.button("ダウンロード", type="primary"):
             merge_output_format="mp4",
         )
     # 403/DRM対策: クッキー前提にせず、クライアントを変えて順に試す
-    # visionosはDRM判定になりやすいので後ろ。既定(None)は403になりやすいので最後
-    clients = [["tv"], ["android_vr"], ["web_safari"], ["mweb"], ["visionos"], None]
+    # mweb+PO Tokenが推奨。tvはクッキーなしでDRM判定になりやすいので最後
+    clients = [["mweb"], ["web_safari"], ["android_vr"], ["visionos"], None, ["tv"]]
     retry_keys = (
         "403", "429", "bot", "Sign in", "DRM", "protected",
         "format is not available", "Requested format", "not available",
