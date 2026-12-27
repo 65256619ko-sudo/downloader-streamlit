@@ -50,8 +50,14 @@ if st.button("ダウンロード", type="primary"):
             format="bv*[height<=1080]+ba/b[height<=1080]/b",
             merge_output_format="mp4",
         )
-    # 403対策: クッキー前提にせず、効いたクライアントから順に試す
-    clients = [None, ["visionos"], ["tv"], ["android_vr"], ["web_safari"], ["mweb"]]
+    # 403/DRM対策: クッキー前提にせず、クライアントを変えて順に試す
+    # visionosはDRM判定になりやすいので後ろ。既定(None)は403になりやすいので最後
+    clients = [["tv"], ["android_vr"], ["web_safari"], ["mweb"], ["visionos"], None]
+    retry_keys = (
+        "403", "429", "bot", "Sign in", "DRM", "protected",
+        "format is not available", "Requested format", "not available",
+        "HTTP Error", "Unable to download", "unable to download",
+    )
     info = path = None
     last_err = None
     with st.spinner("ダウンロード中…"):
@@ -67,7 +73,7 @@ if st.button("ダウンロード", type="primary"):
             except Exception as e:
                 last_err = e
                 msg = str(e)
-                if not any(k in msg for k in ("403", "429", "bot", "Sign in")):
+                if not any(k in msg for k in retry_keys):
                     break
     if info is None:
         st.error(f"ダウンロード失敗: {last_err}")
