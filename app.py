@@ -92,9 +92,16 @@ if st.button("ダウンロード", type="primary"):
     )
     info = path = None
     last_err = None
+    # クッキー（secretsのYT_COOKIES、Netscape形式）。同時実行の競合を避け実行ごとにコピー
+    cookies_text = st.secrets.get("YT_COOKIES", "")
     with st.spinner("ダウンロード中…"):
         for client in clients:
             trial = dict(opts)
+            if cookies_text:
+                fd, cookie_path = tempfile.mkstemp(prefix="cookies-", suffix=".txt")
+                with os.fdopen(fd, "w") as f:
+                    f.write(cookies_text)
+                trial["cookiefile"] = cookie_path
             if client:
                 trial["extractor_args"] = {"youtube": {"player_client": client}}
             try:
