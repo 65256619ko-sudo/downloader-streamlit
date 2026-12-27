@@ -50,13 +50,27 @@ if st.button("ダウンロード", type="primary"):
             format="bv*[height<=1080]+ba/b[height<=1080]/b",
             merge_output_format="mp4",
         )
-    try:
-        with st.spinner("ダウンロード中…"):
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url.strip(), download=True)
-                path = ydl.prepare_filename(info)
-    except Exception as e:
-        st.error(f"ダウンロード失敗: {e}")
+    # 403対策: クッキー前提にせず、効いたクライアントから順に試す
+    clients = [None, ["visionos"], ["tv"], ["android_vr"], ["web_safari"], ["mweb"]]
+    info = path = None
+    last_err = None
+    with st.spinner("ダウンロード中…"):
+        for client in clients:
+            trial = dict(opts)
+            if client:
+                trial["extractor_args"] = {"youtube": {"player_client": client}}
+            try:
+                with yt_dlp.YoutubeDL(trial) as ydl:
+                    info = ydl.extract_info(url.strip(), download=True)
+                    path = ydl.prepare_filename(info)
+                break
+            except Exception as e:
+                last_err = e
+                msg = str(e)
+                if not any(k in msg for k in ("403", "429", "bot", "Sign in")):
+                    break
+    if info is None:
+        st.error(f"ダウンロード失敗: {last_err}")
         st.stop()
     if fmt == "mp3":
         path = os.path.splitext(path)[0] + ".mp3"
